@@ -1,0 +1,23 @@
+.rotation-canvas, .rotation-fallback {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.rotation-fallback { overflow: hidden; }
+.original-matte { mask-size: 100% 100%; mask-repeat: no-repeat; mask-mode: alpha; }
+.rotation-fallback img {
+  position: absolute;
+  top: -1.4957%;
+  left: -13.1868%;
+  width: 337.5824%;
+  height: 109.4017%;
+  max-width: none;
+}
+
+.rotation-canvas[data-ready="true"] + .rotation-fallback { visibility: hidden; }
+.knight-picture:not([data-face="front"]):not([data-face="left"]):not([data-face="right"]) :is(.kitten-mouth, .kitten-blush) {
+  display: none;
+}

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { ArrowDown, ArrowUpRight, Bell, Check, ListTodo, Mail, MessageCircle, Mic, Minus, Music2, Notebook, Palette, Play, Plus, Send, Settings, Sparkles, Trash2, Volume2, VolumeX, X } from 'lucide-react'
 import character from '../character.json'
 import { localDate, plan, reminderAfterAction, research, sameName } from './engine.js'
-import { reminderDetails } from './chat-reminders.js'
+import { isReminderTimeFollowUp, reminderDetails } from './chat-reminders.js'
 import { dailyBriefing, searchNotes } from './personal-data.js'
 import Knight from './Knight.jsx'
 import WindowView from './WindowView.jsx'
@@ -229,7 +229,7 @@ function App() {
     if (!parsed || parsed.getTime() <= Date.now()) {
       return { error: 'Choose a future date and time.' }
     }
-    const reminder = { id: id(), title: value, due: parsed.toISOString(), repeat: cadence || '', delivered: false }
+    const reminder = { id: id(), title: value, due: parsed.toISOString(), scheduledAt: Date.now(), repeat: cadence || '', delivered: false }
     commit(current => ({ ...current, reminders: [...current.reminders, reminder], lastReminderId: reminder.id }))
     const schedule = cadence ? ` It repeats ${cadence}.` : ''
     return { message: `Reminder set for “${value}” on ${dateLabel(date)}.${schedule}` }
@@ -253,7 +253,10 @@ function App() {
     const now = new Date()
     const details = reminderDetails(text, now, previous)
     const parsed = details.absolute || (details.due && localDate(details.due))
-    pendingReminder.current = { ...details, reschedule: previous.reschedule }
+    pendingReminder.current = { ...details, reschedule: previous.reschedule, scheduledAt: previous.scheduledAt }
+    if (details.missingAnchor) {
+      return { text: 'This reminder has no saved scheduling time. Say “in 60 seconds” to count from now, or give me a specific time.' }
+    }
     if (details.invalid || (details.due && !parsed)) {
       pendingReminder.current = { title: details.title, repeat: details.repeat, reschedule: previous.reschedule }
       return { text: 'Please give me a valid future time, such as tomorrow at 9 AM.' }
@@ -266,8 +269,13 @@ function App() {
     pendingReminder.current = null
     if (previous.reschedule) {
       if (!state.current.reminders.some(item => item.id === previous.reschedule)) return { text: 'That reminder was removed.' }
-      update('reminders', previous.reschedule, { due: parsed.toISOString(), repeat: details.repeat, snoozedUntil: null, delivered: false })
-      commit(current => ({ ...current, lastReminderId: previous.reschedule }))
+      commit(current => ({
+        ...current,
+        lastReminderId: previous.reschedule,
+        reminders: current.reminders.map(item => item.id === previous.reschedule ? {
+          ...item, due: parsed.toISOString(), scheduledAt: now.getTime(), repeat: details.repeat, snoozedUntil: null, delivered: false
+        } : item)
+      }))
       return { text: `Moved “${details.title}” to ${dateLabel(parsed)}.` }
     }
     const result = addReminder(details.title, parsed, details.repeat)
@@ -397,14 +405,16 @@ function App() {
         const current = state.current
         const item = current.reminders.find(reminder => reminder.id === current.lastReminderId) || current.reminders.at(-1)
         if (!item) return { text: 'There’s no saved reminder to change.' }
-        return handleReminder(first, { title: item.title, repeat: item.repeat, reschedule: item.id })
+        return handleReminder(first, { title: item.title, repeat: item.repeat, reschedule: item.id, scheduledAt: item.scheduledAt })
       }
       case 'reminders': {
         const items = state.current.reminders.filter(item => !item.delivered)
           .sort((a, b) => new Date(a.snoozedUntil || a.due) - new Date(b.snoozedUntil || b.due))
         return { text: items.map(item => `• ${item.title} — ${dateLabel(item.snoozedUntil || item.due)}${item.repeat ? ` (${item.repeat})` : ''}`).join('\n') || 'You have no upcoming reminders.' }
       }
-      case 'reschedule': return editNamed('reminders', first, item => handleReminder(second, { title: item.title, repeat: item.repeat, reschedule: item.id }))
+      case 'reschedule': return editNamed('reminders', first, item => handleReminder(second, {
+        title: item.title, repeat: item.repeat, reschedule: item.id, scheduledAt: item.scheduledAt
+      }))
       case 'cancelReminder': return editNamed('reminders', first, item => {
         remove('reminders', item.id)
         return { text: `Canceled reminder “${item.title}”.` }
@@ -478,8 +488,10 @@ function App() {
         } else if (/^(?:never mind|nevermind|cancel that)[.!]?$/i.test(line) && previous) {
           pendingReminder.current = null
           replies.push({ text: 'Okay, I dropped that reminder request.' })
-        } else if (followUp && (!previous.title || followUp.hours !== undefined || followUp.due || followUp.day || followUp.invalid)) {
+        } else if (followUp && (!previous.title || followUp.hours !== undefined || followUp.due || followUp.day || followUp.invalid || followUp.missingAnchor)) {
           replies.push(handleReminder(line, previous))
+        } else if (intent.tool === 'chat' && isReminderTimeFollowUp(line)) {
+          replies.push(await runIntent({ tool: 'rescheduleLatest', args: [line] }))
         } else {
           if (['reminder', 'naturalReminder', 'reschedule', 'rescheduleLatest'].includes(intent.tool)) pendingReminder.current = null
           replies.push(await runIntent(intent))

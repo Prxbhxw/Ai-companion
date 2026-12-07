@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { dailyBriefing, searchNotes } from './personal-data.js'
 import { plan } from './engine.js'
-import { reminderDetails } from './chat-reminders.js'
+import { isReminderTimeFollowUp, reminderDetails } from './chat-reminders.js'
 import { confirmedRelease, musicLink, rankMusic, youtubeSong } from './music-search.js'
 import { playlistOrder } from './music-queue.js'
 import { chatBlocks } from './chat-code.js'
@@ -131,4 +131,21 @@ test('chat resolves reminder edits locally and routes new productivity requests'
   const edit = plan('change the above reminder to for 3 dec and time is 4:54')[0]
   assert.equal(edit.tool, 'rescheduleLatest')
   assert.equal(reminderDetails(edit.args[0], new Date(2026, 11, 3, 4, 45), { title: 'Test' }).due, '2026-12-03T04:54')
+})
+
+test('short reminder corrections keep the title and schedule to the second', () => {
+  const now = new Date(2026, 11, 7, 9, 0, 37)
+  const scheduledAt = now.getTime() - 20_000
+  const previous = { title: 'Eggs', scheduledAt }
+  const latest = plan('Make it 60 seconds instead')[0]
+  assert.equal(latest.tool, 'rescheduleLatest')
+  assert.equal(reminderDetails(latest.args[0], now, previous).absolute.getTime(), now.getTime() + 60_000)
+  const named = plan('Move the reminder for Eggs in 60 seconds')[0]
+  assert.deepEqual(named, { tool: 'reschedule', args: ['Eggs', 'in 60 seconds'] })
+  const followUp = '60 seconds after I last set it'
+  assert.equal(isReminderTimeFollowUp(followUp), true)
+  const detail = reminderDetails(followUp, now, previous)
+  assert.equal(detail.title, 'Eggs')
+  assert.equal(detail.absolute.getTime(), scheduledAt + 60_000)
+  assert.equal(reminderDetails(followUp, now, { title: 'Eggs' }).missingAnchor, true)
 })

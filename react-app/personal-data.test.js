@@ -149,3 +149,15 @@ test('short reminder corrections keep the title and schedule to the second', () 
   assert.equal(detail.absolute.getTime(), scheduledAt + 60_000)
   assert.equal(reminderDetails(followUp, now, { title: 'Eggs' }).missingAnchor, true)
 })
+
+test('temporary reminders keep their type through follow-up questions and edits', () => {
+  const request = plan('Set a temporary reminder for Eggs')[0]
+  assert.equal(request.tool, 'naturalReminder')
+  const initial = reminderDetails(request.args[0])
+  assert.equal(initial.title, 'Eggs')
+  const timed = reminderDetails('in 5 minutes', new Date(), initial)
+  assert.equal(timed.temporary, true)
+  assert.equal(timed.repeat, '')
+  assert.equal(plan('complete reminder Eggs')[0].tool, 'finishReminder')
+  assert.equal(plan('dismiss reminder Eggs')[0].tool, 'dismissReminder')
+})

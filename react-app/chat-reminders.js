@@ -11,7 +11,7 @@ const durationChange = new RegExp(`^(?:(?:to|for|until|in)\\s+)?(?:just\\s+)?${d
 const afterLastSet = new RegExp(`^(?:(?:to|for)\\s+)?${durationText}\\s+after\\s+(?:i|you|we)\\s+last\\s+set\\s+it[.!?]?$`, 'i')
 const repeatPattern = /\b(?:every\s+day|every\s+week|daily|weekly)\b/i
 
-const createPhrase = /\b(?:remind me|(?:set|add|create|schedule|make)\s+(?:(?:me|up)\s+)?(?:a\s+)?reminder)\b/i
+const createPhrase = /\b(?:remind me|(?:set|add|create|schedule|make)\s+(?:(?:me|up)\s+)?(?:a\s+)?(?:temporary\s+)?reminder)\b/i
 
 export function isReminderRequest(text) { return createPhrase.test(text) }
 export function isReminderTimeFollowUp(text) {
@@ -28,8 +28,9 @@ export function reminderDetails(text, now = new Date(), previous = {}) {
   const afterSet = afterLastSet.exec(source)
   const duration = relative.exec(source) || durationChange.exec(source) || afterSet
   const recurrence = repeatPattern.exec(source)
+  const temporary = previous.temporary === true || /\btemporary\s+reminder\b/i.test(source)
   const time = clock.exec(day ? source.replace(day[0], ' ') : source)
-  const repeat = recurrence ? (/week/i.test(recurrence[0]) ? 'weekly' : 'daily') :
+  const repeat = temporary ? '' : recurrence ? (/week/i.test(recurrence[0]) ? 'weekly' : 'daily') :
     /^every /i.test(day?.[0] || '') ? 'weekly' : previous.repeat || ''
   const rest = [duration, day, time, recurrence].reduce((value, match) => match ? value.replace(match[0], ' ') : value, source)
     .replace(createPhrase, '')
@@ -52,11 +53,11 @@ export function reminderDetails(text, now = new Date(), previous = {}) {
   if (duration) {
     const unit = duration[2].toLowerCase()[0]
     const amount = Number(duration[1]) * ({ s: 1000, m: 60000, h: 3600000, d: 86400000, w: 604800000 }[unit])
-    if (!amount || amount >= 315360000000) return { title, repeat, invalid: true }
+    if (!amount || amount >= 315360000000) return { title, repeat, temporary, invalid: true }
     const anchor = afterSet ? previous.scheduledAt : now.getTime()
-    if (!Number.isFinite(anchor)) return { title, repeat, missingAnchor: true }
+    if (!Number.isFinite(anchor)) return { title, repeat, temporary, missingAnchor: true }
     const absolute = new Date(anchor + amount)
-    return { title, repeat, due: localInput(absolute), absolute }
+    return { title, repeat, temporary, due: localInput(absolute), absolute }
   }
 
   let hours = previous.hours
@@ -65,10 +66,10 @@ export function reminderDetails(text, now = new Date(), previous = {}) {
     const meridiem = time[3]?.replaceAll('.', '').toLowerCase()
     hours = time[8] ? (time[8].toLowerCase() === 'noon' ? 12 : 0) : Number(time[1] ?? time[4] ?? time[6])
     minutes = Number(time[2] ?? time[5] ?? time[7] ?? 0)
-    if (minutes > 59 || hours > 23 || (meridiem && (hours > 12 || hours < 1))) return { title, repeat, day: dayText, invalid: true }
+    if (minutes > 59 || hours > 23 || (meridiem && (hours > 12 || hours < 1))) return { title, repeat, temporary, day: dayText, invalid: true }
     if (meridiem) hours = hours % 12 + (meridiem[0] === 'p' ? 12 : 0)
   }
-  const details = { title, repeat, day: dayText, hours, minutes }
+  const details = { title, repeat, temporary, day: dayText, hours, minutes }
   if (hours === undefined) return previous.due && !day ? { ...details, due: previous.due, absolute: previous.absolute } : details
   const date = new Date(now)
   date.setHours(hours, minutes, 0, 0)

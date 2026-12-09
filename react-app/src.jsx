@@ -224,14 +224,14 @@ function App() {
     return `Added “${value}” to your to-do list.`
   }
 
-  function addReminder(value, date, cadence) {
+  function addReminder(value, date, cadence, temporary = false) {
     const parsed = date instanceof Date ? date : date && localDate(date)
     if (!parsed || parsed.getTime() <= Date.now()) {
       return { error: 'Choose a future date and time.' }
     }
-    const reminder = { id: id(), title: value, due: parsed.toISOString(), scheduledAt: Date.now(), repeat: cadence || '', delivered: false }
+    const reminder = { id: id(), title: value, due: parsed.toISOString(), scheduledAt: Date.now(), repeat: temporary ? '' : cadence || '', temporary, delivered: false }
     commit(current => ({ ...current, reminders: [...current.reminders, reminder], lastReminderId: reminder.id }))
-    const schedule = cadence ? ` It repeats ${cadence}.` : ''
+    const schedule = temporary ? ' It will be removed when you mark it done.' : cadence ? ` It repeats ${cadence}.` : ''
     return { message: `Reminder set for “${value}” on ${dateLabel(date)}.${schedule}` }
   }
 
@@ -258,7 +258,7 @@ function App() {
       return { text: 'This reminder has no saved scheduling time. Say “in 60 seconds” to count from now, or give me a specific time.' }
     }
     if (details.invalid || (details.due && !parsed)) {
-      pendingReminder.current = { title: details.title, repeat: details.repeat, reschedule: previous.reschedule }
+      pendingReminder.current = { title: details.title, repeat: details.repeat, temporary: details.temporary, reschedule: previous.reschedule, scheduledAt: previous.scheduledAt }
       return { text: 'Please give me a valid future time, such as tomorrow at 9 AM.' }
     }
     if (parsed && parsed <= now) {
@@ -273,12 +273,12 @@ function App() {
         ...current,
         lastReminderId: previous.reschedule,
         reminders: current.reminders.map(item => item.id === previous.reschedule ? {
-          ...item, due: parsed.toISOString(), scheduledAt: now.getTime(), repeat: details.repeat, snoozedUntil: null, delivered: false
+          ...item, due: parsed.toISOString(), scheduledAt: now.getTime(), repeat: details.repeat, temporary: details.temporary, snoozedUntil: null, delivered: false
         } : item)
       }))
       return { text: `Moved “${details.title}” to ${dateLabel(parsed)}.` }
     }
-    const result = addReminder(details.title, parsed, details.repeat)
+    const result = addReminder(details.title, parsed, details.repeat, details.temporary)
     return { text: result.message ?? result.error }
   }
 
@@ -357,6 +357,10 @@ function App() {
 
   function scheduleFollowUp(item) {
     const currentTime = Date.now()
+    if (item.temporary) {
+      update('reminders', item.id, { snoozedUntil: new Date(currentTime + 3600000).toISOString() })
+      return
+    }
     update('reminders', item.id, reminderAfterAction(item, currentTime))
     const followUp = { id: id(), title: `Follow up: ${item.title}`, due: new Date(currentTime + 3600000).toISOString(), delivered: false }
     commit(current => ({ ...current, reminders: [...current.reminders, followUp] }))
@@ -405,7 +409,7 @@ function App() {
         const current = state.current
         const item = current.reminders.find(reminder => reminder.id === current.lastReminderId) || current.reminders.at(-1)
         if (!item) return { text: 'There’s no saved reminder to change.' }
-        return handleReminder(first, { title: item.title, repeat: item.repeat, reschedule: item.id, scheduledAt: item.scheduledAt })
+        return handleReminder(first, { title: item.title, repeat: item.repeat, temporary: item.temporary, reschedule: item.id, scheduledAt: item.scheduledAt })
       }
       case 'reminders': {
         const items = state.current.reminders.filter(item => !item.delivered)
@@ -413,7 +417,7 @@ function App() {
         return { text: items.map(item => `• ${item.title} — ${dateLabel(item.snoozedUntil || item.due)}${item.repeat ? ` (${item.repeat})` : ''}`).join('\n') || 'You have no upcoming reminders.' }
       }
       case 'reschedule': return editNamed('reminders', first, item => handleReminder(second, {
-        title: item.title, repeat: item.repeat, reschedule: item.id, scheduledAt: item.scheduledAt
+        title: item.title, repeat: item.repeat, temporary: item.temporary, reschedule: item.id, scheduledAt: item.scheduledAt
       }))
       case 'cancelReminder': return editNamed('reminders', first, item => {
         remove('reminders', item.id)
@@ -424,7 +428,13 @@ function App() {
         update('reminders', item.id, reminderAfterAction(item, Date.now(), true))
         return { text: `Snoozed “${item.title}” for 10 minutes.` }
       })
+      case 'dismissReminder':
       case 'finishReminder': return editNamed('reminders', first, item => {
+        if (item.temporary) {
+          if (intent.tool === 'dismissReminder') return { text: 'Is the task done? Say “complete reminder” followed by its title, or snooze it for later.' }
+          remove('reminders', item.id)
+          return { text: `Marked “${item.title}” done and removed the temporary reminder.` }
+        }
         update('reminders', item.id, reminderAfterAction(item, Date.now()))
         return { text: `Dismissed “${item.title}”.` }
       })
@@ -527,7 +537,7 @@ function App() {
       setStatus('Note saved.')
     }
     else {
-      const result = addReminder(value, time, repeat)
+      const result = addReminder(value, time, repeat, repeat === 'temporary')
       setStatus(result.message ?? result.error)
       if (result.error) return
       setTime('')
@@ -620,10 +630,10 @@ function App() {
 
     {due.length > 0 && <section className="alerts" aria-label="Due reminders">
       {due.map(item => <div key={item.id} className="alert" role="status">
-        <Bell size={16}/><span>{item.title}</span>
+        <Bell size={16}/><span>{item.title}{item.temporary && ' · Is it done?'}</span>
         <button onClick={() => update('reminders', item.id, reminderAfterAction(item, Date.now(), true))}>Snooze 10m</button>
         <button onClick={() => scheduleFollowUp(item)}>Follow up in 1h</button>
-        <button onClick={() => update('reminders', item.id, reminderAfterAction(item, Date.now()))}>Done</button>
+        <button onClick={() => item.temporary ? remove('reminders', item.id) : update('reminders', item.id, reminderAfterAction(item, Date.now()))}>Done</button>
       </div>)}
     </section>}
 
@@ -753,9 +763,9 @@ function App() {
           onChange={event => setTitle(event.target.value)} required/>
         {tab === 'Reminders' && <><label htmlFor="time">Date and time</label>
           <input id="time" type="datetime-local" value={time} onChange={event => setTime(event.target.value)} required/>
-          <label htmlFor="repeat">Repeat</label>
+          <label htmlFor="repeat">Reminder type</label>
           <select id="repeat" value={repeat} onChange={event => setRepeat(event.target.value)}>
-            <option value="">Never</option><option value="daily">Daily</option><option value="weekly">Weekly</option>
+            <option value="">One-time</option><option value="temporary">Temporary · remove when done</option><option value="daily">Daily</option><option value="weekly">Weekly</option>
           </select></>}
         {tab === 'Notes' && <><label htmlFor="body">Note text</label>
           <textarea id="body" rows={4} value={body} onChange={event => setBody(event.target.value)} required/></>}

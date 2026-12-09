@@ -205,6 +205,9 @@ button:hover:not(:disabled) { filter: brightness(1.16); }
 .item-form { display: grid; gap: 8px; }
 .item-form label { font-size: 13px; color: var(--muted); }
 .item-form button { justify-self: start; }
+.reminder-time-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-width: 240px; }
+.reminder-time-fields > div { display: grid; gap: 4px; min-width: 0; }
+.reminder-time-fields select { width: 100%; font-variant-numeric: tabular-nums; }
 .items { padding: 0; margin: 12px 0 0; list-style: none; display: grid; gap: 5px; }
 .items li { display: flex; justify-content: space-between; align-items: center; gap: 7px; overflow-wrap: anywhere;
   background: #292c50; border-radius: 9px; padding: 5px 8px; }

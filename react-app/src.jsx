@@ -46,13 +46,41 @@ function load() {
   catch { return empty }
 }
 
+const twoDigits = value => String(value).padStart(2, '0')
+
+function TimeNumberPicker({ name, count, value, onChange }) {
+  const selectRef = useRef(null)
+  const fieldId = `reminder-${name.toLowerCase()}`
+  useEffect(() => {
+    const select = selectRef.current
+    function step(event) {
+      if (!event.deltaY || event.ctrlKey) return
+      event.preventDefault()
+      const next = (Number(select.value) + Math.sign(event.deltaY) + count) % count
+      select.value = twoDigits(next)
+      onChange(select.value)
+    }
+    select.addEventListener('wheel', step, { passive: false })
+    return () => select.removeEventListener('wheel', step)
+  }, [count, onChange])
+  return <div>
+    <label htmlFor={fieldId}>{name}</label>
+    <select id={fieldId} ref={selectRef} value={value} onChange={event => onChange(event.target.value)}>
+      {Array.from({ length: count }, (_, index) => twoDigits(index)).map(number =>
+        <option key={number} value={number}>{number}</option>)}
+    </select>
+  </div>
+}
+
 function App() {
   const [data, setData] = useState(load)
   const gmail = useGmail(data.model)
   const [tab, setTab] = useState('Chat')
   const [draft, setDraft] = useState('')
   const [title, setTitle] = useState('')
-  const [time, setTime] = useState('')
+  const [reminderDate, setReminderDate] = useState('')
+  const [reminderHour, setReminderHour] = useState('00')
+  const [reminderMinute, setReminderMinute] = useState('00')
   const [repeat, setRepeat] = useState('')
   const [body, setBody] = useState('')
   const [editing, setEditing] = useState(null)
@@ -537,10 +565,13 @@ function App() {
       setStatus('Note saved.')
     }
     else {
+      const time = `${reminderDate}T${reminderHour}:${reminderMinute}`
       const result = addReminder(value, time, repeat, repeat === 'temporary')
       setStatus(result.message ?? result.error)
       if (result.error) return
-      setTime('')
+      setReminderDate('')
+      setReminderHour('00')
+      setReminderMinute('00')
     }
     setTitle('')
     titleInput.current?.focus()
@@ -761,8 +792,12 @@ function App() {
         <label htmlFor="title">{tab === 'To-do' ? 'New task' : tab === 'Notes' ? 'Note title' : 'New reminder'}</label>
         <input id="title" ref={titleInput} value={title} placeholder={tab === 'To-do' ? 'What needs doing?' : tab === 'Notes' ? 'Give your note a title' : 'What should I remind you about?'}
           onChange={event => setTitle(event.target.value)} required/>
-        {tab === 'Reminders' && <><label htmlFor="time">Date and time</label>
-          <input id="time" type="datetime-local" value={time} onChange={event => setTime(event.target.value)} required/>
+        {tab === 'Reminders' && <><label htmlFor="reminder-date">Date</label>
+          <input id="reminder-date" type="date" value={reminderDate} onChange={event => setReminderDate(event.target.value)} required/>
+          <div className="reminder-time-fields" role="group" aria-label="Time (24-hour)">
+            <TimeNumberPicker name="Hour" count={24} value={reminderHour} onChange={setReminderHour}/>
+            <TimeNumberPicker name="Minute" count={60} value={reminderMinute} onChange={setReminderMinute}/>
+          </div>
           <label htmlFor="repeat">Reminder type</label>
           <select id="repeat" value={repeat} onChange={event => setRepeat(event.target.value)}>
             <option value="">One-time</option><option value="temporary">Temporary · remove when done</option><option value="daily">Daily</option><option value="weekly">Weekly</option>
